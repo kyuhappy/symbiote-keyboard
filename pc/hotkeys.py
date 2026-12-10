@@ -72,10 +72,11 @@ class Jumper:
 class SlotKey:
     """Keys 1-4: open the session whose status the key shows."""
 
-    def __init__(self, n, slots, log):
+    def __init__(self, n, slots, log, seen=None):
         self.n = n          # 0-3
         self.slots = slots  # () -> [Claude Code session id or None] per key
         self.log = log
+        self.seen = seen    # (session id) -> mark a finished session as seen
 
     def __call__(self):
         sid = self.slots()[self.n]
@@ -88,16 +89,18 @@ class SlotKey:
         # /continue opens any (unarchived) session; /needs-input only finds
         # sessions waiting for input and shows the start page otherwise.
         os.startfile(f"claude://code/continue?session={app}")
+        if self.seen:
+            self.seen(sid)  # going there counts as having seen it
 
 
-def _run(log, jump, slots):
+def _run(log, jump, slots, seen=None):
     user32 = ctypes.windll.user32
     actions = dict(ACTIONS)
     if jump:
         actions[VK_F22] = jump
     if slots:
         for n, vk in enumerate(SLOT_KEYS):
-            actions[vk] = SlotKey(n, slots, log)
+            actions[vk] = SlotKey(n, slots, log, seen)
     ids = {}
     for n, vk in enumerate(actions, start=1):
         if user32.RegisterHotKey(None, n, MOD_NOREPEAT, vk):
@@ -114,8 +117,8 @@ def _run(log, jump, slots):
                 log(f"hotkey: launch failed {e!r}")
 
 
-def start(log=lambda m: None, waiting=None, slots=None):
+def start(log=lambda m: None, waiting=None, slots=None, seen=None):
     """waiting: () -> list of Claude Code session ids waiting for approval.
     slots: () -> session id shown on keys 1-4 (None for an unlit key)."""
     jump = Jumper(waiting, log) if waiting else None
-    threading.Thread(target=_run, args=(log, jump, slots), daemon=True, name="hotkeys").start()
+    threading.Thread(target=_run, args=(log, jump, slots, seen), daemon=True, name="hotkeys").start()

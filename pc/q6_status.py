@@ -5,7 +5,8 @@ status hook keeps in ~/.claude/stream-deck-status/, and colors the keyboard:
 
     working  -> 26 blue Matrix-style rain
     waiting  -> 25 deep-orange rings from the center  (permission / question needs you)
-    done     -> 27 green wave flowing left -> right    (until DONE_HOLD seconds pass or a new prompt)
+    done     -> 27 green wave flowing left -> right    (until you have seen it - see SeenWatcher -,
+                a new prompt, or DONE_HOLD seconds)
     notice   -> ripple from the top-right (Slack white, KakaoTalk yellow), drawn by the keyboard *over* any
                 of the effects above for 3 s after a Slack/KakaoTalk notification
     limit    -> 30 red wine glass, filled to the real usage %  (usage >= LIMIT_PCT;
@@ -34,7 +35,7 @@ import hotkeys  # noqa: E402
 STATUS_DIR = os.path.join(os.path.expanduser("~"), ".claude", "stream-deck-status")
 POLL = 0.25          # seconds between state checks
 BLINK = 0.5          # seconds per blink phase for "waiting"
-DONE_HOLD = 300      # seconds "done" stays green before returning to idle
+DONE_HOLD = 7200     # seconds "done" stays green at most if you never look (2 h)
 LOCK_PORT = 47901    # single-instance guard
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASELINE = os.path.join(HERE, "baseline.json")  # your own lighting, saved on connect
@@ -136,6 +137,26 @@ def session_states():
     return sessions
 
 
+def unseen_done():
+    """{session id: (at, "done")} for finished sessions not yet seen."""
+    out = {}
+    try:
+        names = [n for n in os.listdir(STATUS_DIR) if n.endswith(".json")]
+    except OSError:
+        return out
+    now = time.time() * 1000
+    for n in names:
+        try:
+            with open(os.path.join(STATUS_DIR, n), encoding="utf-8") as f:
+                s = json.load(f)
+        except (OSError, ValueError):
+            continue
+        at = s.get("at") or 0
+        if s.get("state") == "done" and not s.get("seen") and now - at < DONE_HOLD * 1000:
+            out[n[:-5]] = (at, "done")
+    return out
+
+
 def summary(sessions=None):
     """Same rule as the Stream Deck key: a waiting session wins, else the latest one."""
     sessions = list((session_states() if sessions is None else sessions).values())
@@ -150,6 +171,84 @@ def waiting_ids():
     return [sid for sid, (at, st) in sorted(s.items(), key=lambda x: x[1][0]) if st == "waiting"]
 
 
+def mark_seen(sid):
+    """Mark a finished session as seen, in the same file and the same way as
+    the Stream Deck plugin does, so its key clears too. Only the "seen" field
+    is changed, and only while the session is still "done"."""
+    path = os.path.join(STATUS_DIR, sid + ".json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            s = json.load(f)
+        if s.get("state") != "done" or s.get("seen"):
+            return False
+        s["seen"] = True
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(s, f)
+        os.replace(tmp, path)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+class SeenWatcher:
+    """You count as having seen a finished session when you actually use the
+    Claude app after it finished: the Claude window is in front *and* there was
+    keyboard or mouse input just now. A window left open while you are away, or
+    typing in another app (KakaoTalk, ...), does not count.
+    Only the foreground window's program name and the time of the last input
+    are read - never what was typed."""
+    GRACE_MS = 1500   # input right after it finished doesn't count (let the green show)
+    FRESH_MS = 700    # "just now": input within this many ms (a bit over POLL)
+
+    def __init__(self):
+        import ctypes
+        import ctypes.wintypes as wt
+        self.ct, self.wt = ctypes, wt
+        self.user32, self.kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+
+        class LASTINPUTINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
+        self.lii = LASTINPUTINFO()
+        self.lii.cbSize = ctypes.sizeof(LASTINPUTINFO)
+
+    def _input_age_ms(self):
+        if not self.user32.GetLastInputInfo(self.ct.byref(self.lii)):
+            return None
+        return (self.kernel32.GetTickCount() - self.lii.dwTime) & 0xFFFFFFFF
+
+    def _claude_in_front(self):
+        hwnd = self.user32.GetForegroundWindow()
+        if not hwnd:
+            return False
+        pid = self.wt.DWORD()
+        self.user32.GetWindowThreadProcessId(hwnd, self.ct.byref(pid))
+        h = self.kernel32.OpenProcess(0x1000, False, pid.value)  # QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            buf = self.ct.create_unicode_buffer(260)
+            size = self.wt.DWORD(260)
+            if not self.kernel32.QueryFullProcessImageNameW(h, 0, buf, self.ct.byref(size)):
+                return False
+            return os.path.basename(buf.value).lower() == "claude.exe"
+        finally:
+            self.kernel32.CloseHandle(h)
+
+    def check(self, raw):
+        """raw: {session id: (at ms, state)} as in the files (before DONE_HOLD)."""
+        done = [(sid, at) for sid, (at, st) in raw.items() if st == "done"]
+        if not done:
+            return
+        age = self._input_age_ms()
+        if age is None or age > self.FRESH_MS or not self._claude_in_front():
+            return
+        input_at = time.time() * 1000 - age
+        for sid, at in done:
+            if input_at >= at + self.GRACE_MS and mark_seen(sid):
+                log(f"seen: {sid[:8]} (Claude app in use)")
+
+
 class Runner:
     def __init__(self):
         self.q = None
@@ -161,6 +260,7 @@ class Runner:
         self.notice_sent = None
         self.notices = NoticeWatcher(log=log)
         self.overlays = Overlays(log)
+        self.seen = SeenWatcher()
 
     def connect(self):
         try:
@@ -239,6 +339,12 @@ class Runner:
                     continue
             try:
                 sessions = session_states()
+                if any(st == "done" for _, st in sessions.values()):
+                    try:
+                        self.seen.check(unseen_done())
+                    except Exception as e:
+                        log(f"seen check failed: {e!r}")
+                    sessions = session_states()
                 state, speed = summary(sessions), None
                 self.overlays.update(self.q, {sid: st for sid, (_, st) in sessions.items()},
                                      state, USAGE_CACHE)
@@ -291,7 +397,7 @@ def main():
         signal.signal(signal.SIGBREAK, stop)
     log("start")
     # keys 1-4 above the numpad (F23/F24/F21/F22) open the session lit on them
-    hotkeys.start(log, slots=lambda: list(r.overlays.slots))
+    hotkeys.start(log, slots=lambda: list(r.overlays.slots), seen=mark_seen)
     try:
         r.loop()
     finally:

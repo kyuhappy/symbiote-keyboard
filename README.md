@@ -92,6 +92,12 @@ docs/              symbiote.gif
 - 세션 상태는 `~/.claude/stream-deck-status/<세션 id>.json` 파일에서 읽습니다.
   이 파일은 이 저장소에 없는 별도의 Claude Code 훅이 씁니다. 형식:
   `{"state": "working" | "waiting" | "done", "at": <epoch ms>, "seen": <bool>}`
+- 완료(초록)는 **확인할 때까지** 켜져 있습니다. Claude 앱 창이 앞에 떠 있는 상태에서 실제로
+  키보드나 마우스 입력이 있으면(완료 직후 1.5초는 제외) 확인한 것으로 보고, 숫자패드 위
+  세션 키를 눌러 그 세션으로 가도 확인으로 칩니다. 창만 띄워 두고 자리를 비웠거나 다른 앱에서
+  작업 중이면 그대로 유지되고, 최대 2시간 뒤에는 꺼집니다. 확인 표시는 상태 파일의
+  `"seen": true` 로 남깁니다. 앞에 떠 있는 창의 프로그램 이름과 마지막 입력 시각만 보고,
+  입력 내용은 읽지 않습니다.
 - `pc/hook_error.py` 를 Claude Code의 `PostToolUseFailure` / `StopFailure` 훅으로
   등록하면 오류 때 키보드가 빨갛게 한 번 깜박입니다.
 - 사용량(와인 잔)은 Elgato Stream Deck의 Agent Vitals 플러그인 캐시를 읽기만 합니다.
