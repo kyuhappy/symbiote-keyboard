@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+# machine-local state written by the status light
+pc/baseline.json
+pc/last_error
+pc/stop
+pc/*.log
+pc/*.log.1
