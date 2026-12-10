@@ -6,6 +6,12 @@ Claude Code 세션의 상태를 키보드 조명으로 보여 줍니다.
 
 > 반투명한 유리 너머로 살아 있는 심비오트를 관찰하는 느낌.
 
+![심비오트 시뮬레이션](docs/symbiote.gif)
+
+*펌웨어 로직을 그대로 옮긴 시뮬레이션입니다 (실제 LED 위치 사용, `tools/render_gif.py`).
+자유롭게 돌아다니기 → 키 입력 따라오기 → 노브로 끌기 → 노브로 찌르기 → 탈출 이벤트 순서.
+실제 키보드에서는 LED 빛이 번져 더 부드럽게 보입니다.*
+
 ## 32번 효과 — 심비오트 (기본 조명)
 
 - 흰 바탕 위 주황색 젤리 한 덩어리(가로 약 9~11키). 작은 덩어리 5개가 서로 붙어
@@ -59,6 +65,8 @@ firmware/keymap/   keymap.c, rgb_matrix_user.inc, rules.mk  (QMK 키맵)
 firmware/bin/      빌드된 펌웨어 (keychron_q6_ansi_encoder_symbiote.bin)
 pc/                Windows용 상태등 스크립트 (Python)
 scripts/           build.sh, flash.sh
+tools/             render_gif.py (README의 시뮬레이션 GIF 생성, Pillow 필요)
+docs/              symbiote.gif
 ```
 
 ## 빌드와 플래시
