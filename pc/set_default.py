@@ -42,4 +42,6 @@ finally:
 with open(os.path.join(HERE, "baseline.json"), "w", encoding="utf-8") as f:
     json.dump(snap, f)
 print("everyday lighting:", snap)
-subprocess.Popen(["pyw", "-I", os.path.join(HERE, "q6_status.py")], cwd=HERE)
+# start.cmd: pythonw.exe started through WMI, so the status light does not
+# close together with whatever ran this script (e.g. a Claude app update)
+subprocess.run(["cmd", "/c", os.path.join(HERE, "start.cmd")], cwd=HERE)
