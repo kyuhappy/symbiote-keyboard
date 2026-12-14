@@ -101,6 +101,8 @@ docs/              symbiote.gif
 - `pc/hook_error.py` 를 Claude Code의 `PostToolUseFailure` / `StopFailure` 훅으로
   등록하면 오류 때 키보드가 빨갛게 한 번 깜박입니다.
 - 사용량(와인 잔)은 Elgato Stream Deck의 Agent Vitals 플러그인 캐시를 읽기만 합니다.
+  5시간 사용량이 80% 이상이면 켜집니다. 주간 사용량은 보지 않습니다
+  (`q6_status.py` 의 `LIMIT_KEYS`, 기준은 `LIMIT_PCT`).
 - Slack/카카오톡 알림 감지(`pc/notices.py`): 메시지 내용은 읽지 않습니다. Slack은
   윈도우 알림 DB에서 최신 알림의 숫자 id만, 카카오톡은 팝업 창의 클래스와 크기만 봅니다.
 

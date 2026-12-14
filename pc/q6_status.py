@@ -60,7 +60,7 @@ BLINK_STATES = set()  # states to blink by switching brightness, e.g. {"waiting"
 # Only "waiting" (orange) shows over it, since that one needs you.
 # Read from the Agent Vitals Stream Deck plugin's cache; this script never calls the API.
 LIMIT_PCT = int(os.environ.get("Q6_LIMIT_PCT", 80))  # env override is for testing
-LIMIT_KEYS = ("fiveHour", "weekly")
+LIMIT_KEYS = ("fiveHour",)  # 5-hour limit only; weekly alert turned off 2026-12-14 (user request)
 USAGE_CACHE = os.path.join(os.environ.get("APPDATA", ""), "Elgato", "StreamDeck", "Plugins",
                            "dev.tapparello.agent-vitals.sdPlugin", "usage-cache.json")
 
