@@ -3,7 +3,7 @@
 Reads (never writes) the per-session state files that the existing Claude Code
 status hook keeps in ~/.claude/stream-deck-status/, and colors the keyboard:
 
-    working  -> 26 blue Matrix-style rain
+    working  -> 33 blue voice waveform, as if the AI were talking
     waiting  -> 25 deep-orange rings from the center  (permission / question needs you)
     done     -> 27 green wave flowing left -> right    (until you have seen it - see SeenWatcher -,
                 a new prompt, or DONE_HOLD seconds)
@@ -12,7 +12,7 @@ status hook keeps in ~/.claude/stream-deck-status/, and colors the keyboard:
     limit    -> 30 red wine glass, filled to the real usage %  (usage >= LIMIT_PCT;
                                                         overrides all but waiting)
     idle     -> your own lighting (normally 29: white shimmer + orange rings on key presses)
-Effects 25-30 exist only in the custom "ripple" firmware (keychron-q6-firmware/).
+Effects 25-33 exist only in the custom "ripple" firmware (keychron-q6-firmware/).
 
 Run:  pyw q6_status.py   (background)   or   py q6_status.py   (console, Ctrl+C to stop)
 Stop: create an empty file named "stop" next to this script (stop.cmd does it).
@@ -47,7 +47,7 @@ STATUS_BRIGHTNESS = 255  # 0-255 for status colors; None = use your own VIA brig
 # their own colors in firmware, so hue/sat here are only labels.
 # For "limit" the speed is replaced by the usage level (the wine height).
 STATES = {
-    "working": (26, 170, 255, 128),  # blue rain
+    "working": (33, 170, 255, 128),  # talking voice wave (until 2026-12-29: 26 blue rain)
     "waiting": (25, 4, 255, 128),    # orange rings
     "done":    (27, 85, 255, 128),   # green wave
     "notice":  (28, 0, 0, 160),      # white ripple

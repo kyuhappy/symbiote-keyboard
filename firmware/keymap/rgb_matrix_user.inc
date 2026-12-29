@@ -70,6 +70,8 @@ bool RIPPLE_OUT(effect_params_t *params) {
 //   32 ORANGE_BLOB        idle (3rd) white board, one lump of orange jelly
 //                                    roaming on curving diagonals with a soft
 //                                    trail, flattening on edges, following keys
+//   33 VOICE_WAVE         working    a talking voice: a blue line through the
+//               (2nd)                middle that swells up and down with speech
 // Colors are fixed in code (the VIA color is ignored). Brightness follows the
 // normal setting. Board coordinates: x 0..224 (left->right), y 0..64 (top->bottom).
 // ===========================================================================
@@ -81,6 +83,7 @@ RGB_MATRIX_EFFECT(IDLE_RAINDROP)
 RGB_MATRIX_EFFECT(WINE_GLASS)
 RGB_MATRIX_EFFECT(ORANGE_WHITE_SPLIT)
 RGB_MATRIX_EFFECT(ORANGE_BLOB)
+RGB_MATRIX_EFFECT(VOICE_WAVE)
 
 #ifdef RGB_MATRIX_CUSTOM_EFFECT_IMPLS
 
@@ -1388,6 +1391,136 @@ bool ORANGE_BLOB(effect_params_t *params) {
             }
         }
         status_set(params, i, r, g, b);
+    }
+    return rgb_matrix_check_finished_leds(led_max);
+}
+
+// ---- 33 VOICE_WAVE ---------------------------------------------------------
+// An AI talking while it works. There is no sound: a tiny "speaker" makes up
+// the loudness of speech - syllables grouped in words, words in sentences, a
+// voice that drops toward the end of a sentence, now and then a one-word
+// answer - and pauses to think between sentences. The sound leaves the middle
+// of the board and runs out to both sides, swelling the center line up and
+// down. While it thinks only the line is left, with a glow wandering along it.
+#    define VOICE_STEP 16 // ms per step of the voice
+#    define VOICE_HIST 32 // steps kept: the time sound needs to reach the edge
+#    ifndef VOICE_MID
+#        define VOICE_MID 33 // height of the center line (between the two middle rows)
+#    endif
+#    ifndef VOICE_HEIGHT
+#        define VOICE_HEIGHT 66.0f // half height of the loudest sound (board units)
+#    endif
+enum { VOICE_THINK, VOICE_GAP, VOICE_SYL };
+static float    voice_hist[VOICE_HIST]; // loudness 0..1, newest at voice_head
+static uint8_t  voice_head, voice_phase, voice_left, voice_total, voice_word;
+static float    voice_lv, voice_loud, voice_peak;
+static uint32_t voice_t, voice_from, voice_until; // voice clock (ms)
+
+static void voice_begin(uint8_t phase, uint16_t lo, uint16_t hi) {
+    voice_phase = phase;
+    voice_from  = voice_t;
+    voice_until = voice_t + (uint16_t)blob_rand(lo, hi);
+}
+
+static void voice_syllable(bool stress) {
+    float fall = 0.72f + 0.28f * (float)voice_left / voice_total; // sentence melody
+    voice_peak = voice_loud * fall * (stress ? blob_rand(0.85f, 1.0f) : blob_rand(0.45f, 0.85f));
+    if (voice_left == 1) {
+        voice_begin(VOICE_SYL, 230, 340); // the last syllable is drawn out
+    } else {
+        voice_begin(VOICE_SYL, 105, 215);
+    }
+}
+
+static void voice_step(void) {
+    voice_t += VOICE_STEP;
+    if ((int32_t)(voice_t - voice_until) >= 0) {
+        if (voice_phase == VOICE_THINK) { // a new sentence
+            voice_total = random8() < 50 ? 1 + random8_max(3) : 7 + random8_max(14);
+            voice_left  = voice_total;
+            voice_word  = 2 + random8_max(3);
+            voice_loud  = blob_rand(0.8f, 1.0f);
+            voice_syllable(true);
+        } else if (voice_phase == VOICE_GAP) { // a new word
+            voice_word = 1 + random8_max(4);
+            voice_syllable(true);
+        } else if (--voice_left == 0) {
+            voice_begin(VOICE_THINK, 450, 1500);
+        } else if (--voice_word == 0) {
+            voice_begin(VOICE_GAP, 50, 150);
+        } else {
+            voice_syllable(false);
+        }
+    }
+    float target = 0.0f;
+    if (voice_phase == VOICE_SYL) { // quick start, then it dies down
+        float p = (float)(voice_t - voice_from) / (float)(voice_until - voice_from);
+        target  = voice_peak * (p < 0.35f ? 1.0f : 1.0f - 0.8f * (p - 0.35f) / 0.65f);
+    }
+    voice_lv += (target - voice_lv) * (target > voice_lv ? 0.5f : 0.24f);
+    voice_head             = (voice_head + 1) % VOICE_HIST;
+    voice_hist[voice_head] = voice_lv;
+}
+
+static void voice_update(bool init) {
+    static uint32_t last;
+    if (init) {
+        for (uint8_t n = 0; n < VOICE_HIST; n++) voice_hist[n] = 0.0f;
+        voice_lv = 0.0f;
+        last     = g_rgb_timer;
+        voice_begin(VOICE_THINK, 150, 300); // starts talking right away
+    }
+    for (uint8_t n = 0; n < 8 && g_rgb_timer - last >= VOICE_STEP; n++) {
+        last += VOICE_STEP;
+        voice_step();
+    }
+    if (g_rgb_timer - last >= VOICE_STEP) last = g_rgb_timer; // after a long stall
+}
+
+// Smooth noise 0..1 over x and time: the timbre, so neighbouring columns differ.
+static float voice_noise(uint8_t x, uint32_t t) {
+    uint8_t cx = x / 12, ct = t / 84;
+    float   fx = (float)(x % 12) / 12.0f, ft = (float)(t % 84) / 84.0f;
+    float   a = ov_hash(cx, ct) * (1.0f - fx) + ov_hash(cx + 1, ct) * fx;
+    float   b = ov_hash(cx, ct + 1) * (1.0f - fx) + ov_hash(cx + 1, ct + 1) * fx;
+    return blob_clampf((a + (b - a) * ft) / 255.0f * 1.7f - 0.35f, 0.0f, 1.0f); // more contrast
+}
+
+bool VOICE_WAVE(effect_params_t *params) {
+    RGB_MATRIX_USE_LIMITS(led_min, led_max);
+    if (led_min == 0) voice_update(params->init); // once per frame
+    uint8_t top = rgb_matrix_config.hsv.v;
+    // the thinking glow: fades in, wanders along the line
+    float glow = 0.0f, gx = 112.0f;
+    if (voice_phase == VOICE_THINK) {
+        uint32_t a = voice_t - voice_from;
+        glow       = a < 300 ? a / 300.0f : 1.0f;
+        gx += 92.0f * blob_sin((uint8_t)(a >> 3));
+    }
+    for (uint8_t i = led_min; i < led_max; i++) {
+        RGB_MATRIX_TEST_LED_FLAGS();
+        uint8_t x  = g_led_config.point[i].x;
+        uint8_t d  = x > 112 ? x - 112 : 112 - x;
+        float   dy = g_led_config.point[i].y - VOICE_MID;
+        if (dy < 0) dy = -dy;
+        // the sound that left the middle d*4 ms ago
+        uint8_t ago = d / 4;
+        float   lv  = voice_hist[(voice_head + VOICE_HIST - ago) % VOICE_HIST];
+        float   far = (float)d / 112.0f;
+        float   h   = lv * (0.2f + 0.8f * voice_noise(x, voice_t - ago * VOICE_STEP)) * (1.0f - 0.5f * far * far) * VOICE_HEIGHT;
+        float   v   = blob_clampf((h - dy + 9.0f) / 11.0f, 0.0f, 1.0f); // soft tips
+        float   ice = blob_clampf((h - dy) / 30.0f, 0.0f, 1.0f);        // whiter where it is loud
+        if (dy < 12.0f) { // the center line is always at full brightness (bright office)
+            float line = 0.22f; // a little toward ice: pure blue looks dark in daylight
+            if (glow > 0.0f) { // the thinking glow is whiter, not brighter
+                float g = 1.0f - ((float)x > gx ? (float)x - gx : gx - (float)x) / 38.0f;
+                if (g > 0.0f) line += 0.78f * glow * g;
+            }
+            v = 1.0f;
+            if (line > ice) ice = line;
+        }
+        v = 0.035f + 0.965f * v * v; // even steps for the eye, faint blue room
+        status_put(params, i, STATUS_HUE_BLUE - (uint8_t)(ice * 22.0f), 255 - (uint8_t)(ice * 130.0f), (uint8_t)(top * v));
     }
     return rgb_matrix_check_finished_leds(led_max);
 }

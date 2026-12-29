@@ -20,7 +20,7 @@ from q6_rgb import Q6  # noqa: E402
 effect = int(sys.argv[1])
 level = int(sys.argv[2]) if len(sys.argv) > 2 else 255
 speed = int(sys.argv[3]) if len(sys.argv) > 3 else 128
-if effect in (25, 26, 27, 28, 30):
+if effect in (25, 26, 27, 28, 30, 33):
     sys.exit("25-28 and 30 are status effects; pick another one (e.g. 29 or 31).")
 
 stop = os.path.join(HERE, "stop")
